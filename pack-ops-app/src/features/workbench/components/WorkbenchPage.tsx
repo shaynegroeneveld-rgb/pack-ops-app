@@ -69,6 +69,7 @@ import { deriveTimeEntryDraftElapsedLabel } from "@/domain/time-entries/draft";
 import { InvoiceGenerationPanel } from "@/features/invoices/components/InvoiceGenerationPanel";
 import { SavedInvoicePreviewPanel } from "@/features/invoices/components/SavedInvoicePreviewPanel";
 import { AssemblySearchSelect } from "@/features/quotes/components/AssemblySearchSelect";
+import { SavePartAssemblyButton } from "./SavePartAssemblyButton";
 import { MaterialSearchSelect } from "@/features/materials/components/MaterialSearchSelect";
 import {
   badgeStyle,
@@ -3477,6 +3478,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
                     <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
                       <strong>{section.name}</strong>
                       <strong>{formatMoney(section.materials.reduce((total, item) => total + roundMoney(item.quantity * (item.unitCost ?? item.currentCatalogCost ?? 0)), 0))}</strong>
+                      {canGenerateInvoices && selectedJob && <SavePartAssemblyButton key={`${selectedJob.job.id}:${section.name}`} jobId={String(selectedJob.job.id)} partName={section.name} materials={section.materials} />}
                     </div>
                     {section.materials.map((item) => (
                       <ActualMaterialEditorCard
