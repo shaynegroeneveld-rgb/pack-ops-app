@@ -26,6 +26,8 @@ interface InvoiceGenerationPanelProps {
   onSelectSource: (source: InvoiceGenerationSource) => void;
   onGeneratePreview: () => void;
   onSave: () => void;
+  invoiceNumberOverride: string | null;
+  onInvoiceNumberChange: (value: string) => void;
   onDraftLineChange: (
     lineId: string,
     patch: Partial<
@@ -336,6 +338,8 @@ export function InvoiceGenerationPanel({
   onSelectSource,
   onGeneratePreview,
   onSave,
+  invoiceNumberOverride,
+  onInvoiceNumberChange,
   onDraftLineChange,
   onDraftLineTotalChange,
   onAddManualLine,
@@ -802,7 +806,10 @@ export function InvoiceGenerationPanel({
               <div style={{ minWidth: "280px", display: "grid", gap: "8px", border: "1px solid #d9dfeb", borderRadius: "16px", padding: "16px", background: "#f8fafc" }}>
                 <div>
                   <div style={{ color: "#5b6475", fontSize: "13px" }}>Invoice Number</div>
-                  <strong>{preview.invoiceNumberPreview}</strong>
+                  <input aria-label="Invoice number" value={invoiceNumberOverride ?? preview.invoiceNumberPreview}
+                    onChange={(event) => onInvoiceNumberChange(event.target.value)} disabled={isSavePending}
+                    style={{ width: "100%", boxSizing: "border-box", fontSize: "16px", fontWeight: 700 }} />
+                  <div style={{ color: "#5b6475", fontSize: "12px" }}>Edit this number, or clear it to use automatic numbering.</div>
                 </div>
                 <div>
                   <div style={{ color: "#5b6475", fontSize: "13px" }}>Date</div>

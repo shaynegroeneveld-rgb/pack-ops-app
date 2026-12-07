@@ -645,21 +645,24 @@ export class InvoiceGenerationService {
     };
   }
 
-  async savePreview(preview: InvoiceGenerationPreview): Promise<{ invoiceId: string; invoiceNumber: string }> {
+  async savePreview(preview: InvoiceGenerationPreview, invoiceNumberOverride: string | null = null): Promise<{ invoiceId: string; invoiceNumber: string }> {
     this.assertCanGenerateInvoices();
 
     if (preview.lines.length === 0) {
       throw new Error("There are no invoice lines to save.");
     }
 
-    const { data: invoiceNumber, error: numberError } = await this.client.rpc("fn_next_org_number", {
-      p_org_id: this.context.orgId,
-      p_type: "invoice",
-      p_prefix: "INV",
-    });
-
-    if (numberError || !invoiceNumber) {
-      throw new Error(numberError?.message ?? "Could not generate an invoice number.");
+    let invoiceNumber = invoiceNumberOverride?.trim() || null;
+    if (!invoiceNumber) {
+      const { data, error: numberError } = await this.client.rpc("fn_next_org_number", {
+        p_org_id: this.context.orgId,
+        p_type: "invoice",
+        p_prefix: "INV",
+      });
+      if (numberError || !data) {
+        throw new Error(numberError?.message ?? "Could not generate an invoice number.");
+      }
+      invoiceNumber = String(data);
     }
 
     const { data: invoiceId, error } = await this.client.rpc("fn_create_invoice_from_snapshot", {

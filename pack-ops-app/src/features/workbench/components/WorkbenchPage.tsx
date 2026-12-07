@@ -1335,6 +1335,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
   const [invoiceActualsBase, setInvoiceActualsBase] = useState<ActualsInvoicePreviewBase | null>(null);
   const [invoiceActualsControls, setInvoiceActualsControls] = useState<ActualInvoiceControls>(DEFAULT_ACTUAL_INVOICE_CONTROLS);
   const [invoicePreviewOptions, setInvoicePreviewOptions] = useState<InvoicePreviewOptions>(DEFAULT_INVOICE_PREVIEW_OPTIONS);
+  const [invoiceNumberOverride, setInvoiceNumberOverride] = useState<string | null>(null);
   const [invoiceDraftLines, setInvoiceDraftLines] = useState<EditableInvoiceDraftLine[]>([]);
   const [selectedSavedInvoice, setSelectedSavedInvoice] = useState<SavedInvoiceSummary | null>(null);
   const [editJobDraft, setEditJobDraft] = useState<EditJobDraft | null>(null);
@@ -1649,7 +1650,10 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
     () => buildInvoicePreviewFromDraft(currentInvoicePreview, invoiceDraftLines),
     [currentInvoicePreview, invoiceDraftLines],
   );
-  const visibleInvoicePreview = buildInvoicePreviewWithOptions(draftInvoicePreview, invoicePreviewOptions);
+  const visibleInvoicePreviewBase = buildInvoicePreviewWithOptions(draftInvoicePreview, invoicePreviewOptions);
+  const visibleInvoicePreview = visibleInvoicePreviewBase && invoiceNumberOverride?.trim()
+    ? { ...visibleInvoicePreviewBase, invoiceNumberPreview: invoiceNumberOverride.trim() }
+    : visibleInvoicePreviewBase;
   const invoiceDraftValidation = useMemo(() => validateInvoiceDraftLines(invoiceDraftLines), [invoiceDraftLines]);
   const usedMaterialsByPart = useMemo(
     () =>
@@ -1777,10 +1781,11 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
   });
 
   const saveInvoice = useMutation({
-    mutationFn: (preview: InvoiceGenerationPreview) => invoiceService.savePreview(preview),
+    mutationFn: (input: { preview: InvoiceGenerationPreview; number: string | null }) => invoiceService.savePreview(input.preview, input.number),
     onSuccess: async (result) => {
       setShowInvoiceGenerator(false);
       setInvoiceQuotePreview(null);
+      setInvoiceNumberOverride(null);
       setInvoiceActualsBase(null);
       setInvoiceDraftLines([]);
       setLocalFeedback({ tone: "success", text: `Invoice ${result.invoiceNumber} created.` });
@@ -1998,6 +2003,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
     setShowManualActualComposer(false);
     setShowInvoiceGenerator(false);
     setInvoiceQuotePreview(null);
+    setInvoiceNumberOverride(null);
     setInvoiceActualsBase(null);
     setInvoiceActualsControls(DEFAULT_ACTUAL_INVOICE_CONTROLS);
     setInvoicePreviewOptions(DEFAULT_INVOICE_PREVIEW_OPTIONS);
@@ -2373,6 +2379,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
   function openInvoiceGenerator(source: InvoiceGenerationSource) {
     setInvoiceSource(source);
     setInvoiceQuotePreview(null);
+    setInvoiceNumberOverride(null);
     setInvoiceActualsBase(null);
     setInvoicePreviewOptions((current) => ({
       ...DEFAULT_INVOICE_PREVIEW_OPTIONS,
@@ -4965,6 +4972,8 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
       {!selectedJob ? jobsListScreen : jobScreen === "attachments" ? attachmentsScreen : jobScreen === "actuals" ? actualsScreen : mainJobScreen}
       {showInvoiceGenerator && selectedJob ? (
         <InvoiceGenerationPanel
+          invoiceNumberOverride={invoiceNumberOverride}
+          onInvoiceNumberChange={setInvoiceNumberOverride}
           preview={visibleInvoicePreview}
           draftLines={invoiceDraftLines}
           draftValidation={invoiceDraftValidation}
@@ -4975,6 +4984,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
           onSelectSource={(source) => {
             setInvoiceSource(source);
             setInvoiceQuotePreview(null);
+            setInvoiceNumberOverride(null);
             setInvoiceActualsBase(null);
             if (source === "actuals") {
               void loadActualsInvoiceBase.mutate({
@@ -4999,7 +5009,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
             if (!visibleInvoicePreview || invoiceDraftValidation.length > 0) {
               return;
             }
-            void saveInvoice.mutate(visibleInvoicePreview);
+            void saveInvoice.mutate({ preview: visibleInvoicePreview, number: invoiceNumberOverride });
           }}
           onDraftLineChange={updateInvoiceDraftLine}
           onDraftLineTotalChange={updateInvoiceDraftLineTotal}
@@ -5016,6 +5026,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
           onClose={() => {
             setShowInvoiceGenerator(false);
             setInvoiceQuotePreview(null);
+            setInvoiceNumberOverride(null);
             setInvoiceActualsBase(null);
             setInvoiceDraftLines([]);
           }}
