@@ -1,3 +1,4 @@
+import { reviewUnitsMatch, suggestPriceReviewMaterials } from "@/services/materials/price-review-matches";
 import type { CatalogItem } from "@/domain/materials/types";
 import { MaterialSearchSelect } from "./MaterialSearchSelect";
 import { useState } from "react";
@@ -35,6 +36,7 @@ export function AutomaticPricesPanel({
   onFind: (sku: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const [searchRow, setSearchRow] = useState<string | null>(null);
   const [selectedMatches, setSelectedMatches] = useState<Record<string, string>>({});
   const [rowFeedback, setRowFeedback] = useState<{id: string; error: boolean; message: string} | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -323,8 +325,12 @@ export function AutomaticPricesPanel({
                 >
                   <button
                     onClick={() => {
-                      setOpen(false);
-                      onFind(row.supplier_sku);
+                      if (row.status === "review" && !row.catalog_item_id) {
+                        setSearchRow(row.id);
+                      } else {
+                        setOpen(false);
+                        onFind(catalogItems.find(item => item.id === row.catalog_item_id)?.sku || row.supplier_sku);
+                      }
                     }}
                   >
                     Find material
@@ -359,10 +365,17 @@ export function AutomaticPricesPanel({
                   )}
                 </div>
                 {row.status === "review" && !row.catalog_item_id && <div style={{marginTop: 12, display: "grid", gap: 8}}>
-                  <strong>Already in your catalog? Choose the material to update.</strong>
-                  <MaterialSearchSelect catalogItems={catalogItems.filter((item) => item.isActive && (item.unit === row.unit || item.unit === "ea" && row.unit === "each")).map((item) => ({...item, secondaryLabel: `${money(item.costPrice)} / ${item.unit}`}))} selectedMaterialId={selectedMatches[row.id] ?? ""} isPending={busy !== null} label={`Match existing material for ${row.supplier_sku}`} onSelect={(id) => setSelectedMatches((current) => ({...current, [row.id]: id}))} />
-                  <button disabled={busy !== null || !selectedMatches[row.id]} onClick={() => void reviewPrice(row, true, false, selectedMatches[row.id])}>Link material &amp; update cost to {money(row.new_cost)}</button>
-                  <small>Only materials with matching units are shown. Keeps your existing name and selling price.</small>
+                  <strong>Match an existing material</strong>
+                  <div style={{display: "flex", gap: 6, flexWrap: "wrap"}}>
+                    {suggestPriceReviewMaterials(catalogItems, row.supplier_sku, row.description, row.unit).map(item => <button key={item.id} disabled={busy !== null} aria-pressed={selectedMatches[row.id] === item.id} onClick={() => setSelectedMatches(current => ({...current, [row.id]: item.id}))}>
+                      {item.name} · {item.sku ?? "No SKU"} · {money(item.costPrice)} / {item.unit}{reviewUnitsMatch(item.unit, row.unit) ? "" : " · Check unit"}
+                    </button>)}
+                  </div>
+                  <small>Suggested matches need your confirmation. Check the size, type and unit before linking.</small>
+                  <MaterialSearchSelect autoFocus={searchRow === row.id} catalogItems={catalogItems.filter((item) => item.isActive).map((item) => ({...item, secondaryLabel: `${item.sku ?? "No SKU"} · ${money(item.costPrice)} / ${item.unit}${reviewUnitsMatch(item.unit, row.unit) ? "" : ` · Unit differs: invoice is ${row.unit}`}`}))} selectedMaterialId={selectedMatches[row.id] ?? ""} isPending={busy !== null} label={`Match existing material for ${row.supplier_sku}`} onSelect={(id) => setSelectedMatches((current) => ({...current, [row.id]: id}))} />
+                  <button disabled={busy !== null || !catalogItems.some(item => item.id === selectedMatches[row.id] && item.isActive && reviewUnitsMatch(item.unit, row.unit))} onClick={() => void reviewPrice(row, true, false, selectedMatches[row.id])}>Link material &amp; update cost to {money(row.new_cost)}</button>
+                  {selectedMatches[row.id] && !catalogItems.some(item => item.id === selectedMatches[row.id] && reviewUnitsMatch(item.unit, row.unit)) && <p role="status">This material’s unit differs from the invoice ({row.unit}). Verify and correct the catalog unit before linking this price.</p>}
+                  <small>Search includes all active materials, even those with different units. A unit mismatch must be corrected in the catalog before linking; prices are not converted here. Your name and selling price are kept.</small>
                 </div>}
                 {busy === row.id && <p role="status">Saving this material…</p>}
                 {rowFeedback && rowFeedback.id === row.id && <p role={rowFeedback.error ? "alert" : "status"} style={{color: rowFeedback.error ? "#a12622" : "#12684b", fontWeight: 600}}>{rowFeedback.message}</p>}

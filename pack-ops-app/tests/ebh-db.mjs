@@ -27,6 +27,7 @@ await db.exec(
 await db.exec(fs.readFileSync("supabase/migrations/0072_ebh_review_create_material.sql", "utf8"));
 await db.exec(fs.readFileSync("supabase/migrations/0074_ebh_review_link_material.sql", "utf8"));
 await db.exec(fs.readFileSync("supabase/migrations/0075_ebh_review_archived_duplicate.sql", "utf8"));
+await db.exec(fs.readFileSync("supabase/migrations/0082_ebh_remember_review_matches.sql", "utf8"));
 const org = "00000000-0000-0000-0000-000000000001";
 await db.query(`insert into orgs values($1);`, [org]);
 await db.query(
@@ -274,6 +275,16 @@ await test("linking an unmatched invoice fills an existing blank cost without cr
   assert.equal(Number(updated.cost_price),11.2); assert.equal(Number(updated.unit_price),25); assert.equal(updated.name,'Existing unpriced material');
   assert.equal((await db.query('select count(*) as n from catalog_items')).rows[0].n,before);
   assert.equal((await db.query("select catalog_item_id from ebh_price_mappings where supplier_sku='SUPPLIERSKU'")).rows[0].catalog_item_id,c.id);
+});
+await test("confirmed supplier link survives a different internal SKU on later imports", async () => {
+  const result = await apply(invoice("SUPPLIER-SKU",10));
+  assert.equal(result.lines[0].status, "unchanged");
+  assert.equal(result.lines[0].reason, null);
+});
+await test("a conflicting exact SKU does not override a confirmed link", async () => {
+  await db.query(`insert into catalog_items(org_id,name,sku,unit,cost_price) values($1,'Conflict','SUPPLIER-SKU','each',11.2)`,[org]);
+  const result = await apply(invoice("SUPPLIER-SKU",10));
+  assert.equal(result.lines[0].reason, "catalog_mapping_changed");
 });
 await test("a unit mismatch rolls back the attempted link", async () => {
   const c = (await db.query(`insert into catalog_items(org_id,name,sku,unit,cost_price) values($1,'Wrong unit','WRONGUNIT','m',NULL) returning id`,[org])).rows[0];

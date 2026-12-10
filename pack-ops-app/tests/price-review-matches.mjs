@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+const search=stripTypeScriptTypes(readFileSync('src/services/materials/material-search.ts','utf8'));
+const helper=stripTypeScriptTypes(readFileSync('src/services/materials/price-review-matches.ts','utf8').replace(/^import .*;\n/,''));
+const {suggestPriceReviewMaterials: suggest,reviewUnitsMatch,rankCatalogItems}=await import(`data:text/javascript;base64,${Buffer.from(search+'\n'+helper).toString('base64')}`);
+const items=[{id:'wrong',name:'NMD 14/2',unit:'m',sku:'WIRE14',isActive:true},{id:'right',name:'NMD 12/2',unit:'each',sku:'WIRE12',isActive:true},{id:'box',name:'1 gang box',sku:'BC-123',unit:'each',isActive:true},{id:'off',name:'1 gang box',sku:'OLD',unit:'each',isActive:false}];
+assert.equal(suggest(items,'NMD90 2C12 RED X150 CU','Electrical cable','m')[0].id,'right');
+assert.equal(suggest(items,'BC123','Steel box','each')[0].id,'box');
+assert.equal(suggest(items,'unknown','1gang box','each')[0].id,'box');
+assert.equal(suggest(items,'unknown','1gang box','each').some(i=>i.id==='off'),false);
+assert.equal(rankCatalogItems(items,'1gang')[0].id,'box');
+assert.equal(reviewUnitsMatch('ea','each'),true);
+assert.equal(reviewUnitsMatch('each','m'),false);
+assert.equal(reviewUnitsMatch('ft','m'),false);
+console.log('PASS: supplier packaging, cable specification, compact SKU, spaced names, inactive filtering and unit guards');
