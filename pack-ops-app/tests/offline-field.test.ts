@@ -167,3 +167,19 @@ it("persists an unfinished time draft through reload without sharing it with ano
   saveTimeDraft("company", "worker", null);
   expect(loadTimeDraft("company", "worker")).toBeNull();
 });
+
+it("corrects an offline entry in place, preserving rate and clock times across reopening", async () => {
+  const service = new WorkbenchService(context, user, client);
+  const entry = await service.timeEntries.create({ jobId:"garage", userId:"worker", workDate:"2026-12-02",
+    startTime:"08:00", endTime:"09:30", hours:1.5, description:"Lights", sectionName:"Shop", hourlyRate:65 } as any);
+  await service.updateTimeEntry({entryId:entry.id,workDate:"2026-12-01",hours:1.5,description:"Lights"});
+  localDb.close(); await localDb.open();
+  expect(await localDb.timeEntries.count()).toBe(1);
+  expect(await service.timeEntries.getById(entry.id)).toMatchObject({workDate:"2026-12-01",hours:1.5,sectionName:"Shop",hourlyRate:65});
+  expect(await localDb.syncQueue.toArray()).toMatchObject([{entityId:entry.id,payload:{
+    date:"2026-12-01",hours:1.5,start_time:"08:00",end_time:"09:30",section_name:"Shop",hourly_rate:65
+  }}]);
+  expect(client.from).not.toHaveBeenCalled();
+  await localDb.timeEntries.update(entry.id,{status:"approved"});
+  await expect(service.updateTimeEntry({entryId:entry.id,workDate:"2026-12-03",hours:1.5,description:null})).rejects.toThrow("cannot edit");
+});

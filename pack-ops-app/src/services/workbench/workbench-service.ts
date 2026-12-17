@@ -1964,7 +1964,7 @@ export class WorkbenchService {
     input = { ...input, hours: validateTimeEntryHours(input.hours) };
 
     const existing = await this.timeEntries.getById(input.entryId);
-    if (!existing) {
+    if (!existing || existing.deletedAt) {
       throw new Error("Time entry not found.");
     }
 
@@ -1975,12 +1975,12 @@ export class WorkbenchService {
 
     const updatedEntry = await this.timeEntries.update(existing.id, {
       workDate: input.workDate,
-      startTime: input.startTime ?? null,
-      endTime: input.endTime ?? null,
+      startTime: input.startTime === undefined ? existing.startTime : input.startTime,
+      endTime: input.endTime === undefined ? existing.endTime : input.endTime,
       hours: input.hours,
       description: input.description,
-      sectionName: input.sectionName?.trim() || null,
-      hourlyRate: input.hourlyRate ?? null,
+      sectionName: input.sectionName === undefined ? existing.sectionName : input.sectionName?.trim() || null,
+      hourlyRate: input.hourlyRate === undefined ? existing.hourlyRate : input.hourlyRate,
       updatedBy: this.currentUser.id,
     });
 

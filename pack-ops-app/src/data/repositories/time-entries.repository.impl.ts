@@ -1,3 +1,4 @@
+import { isOffline } from "@/data/offline/cache";
 import { validateTimeEntryHours } from "@/domain/time-entries/hours";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -60,6 +61,11 @@ export class TimeEntriesRepositoryImpl
   }
 
   async getById(id: string): Promise<TimeEntry | null> {
+    if (isOffline() || await localDb.syncQueue.filter(row => row.orgId === this.context.orgId
+      && row.actorUserId === this.context.actorUserId && row.entityType === "time_entries" && row.entityId === id).first()) {
+      const local = await localDb.timeEntries.get(id);
+      return local?.orgId === this.context.orgId && !local.deletedAt ? local : null;
+    }
     const { data, error } = await this.client
       .from("time_entries")
       .select("*")
@@ -176,7 +182,6 @@ export class TimeEntriesRepositoryImpl
     console.info("[TimeEntriesRepository] update input", { id, input });
     console.info("[TimeEntriesRepository] local updated time entry", entry);
 
-    await localDb.timeEntries.put(entry);
     const queuePayload = {
       id,
       org_id: entry.orgId,
@@ -206,11 +211,14 @@ export class TimeEntriesRepositoryImpl
       operation: entry.deletedAt ? "soft_delete" : "upsert",
       payload: queuePayload,
     });
-    await this.enqueue({
-      entityType: "time_entries",
-      entityId: id,
-      operation: entry.deletedAt ? "soft_delete" : "upsert",
-      payload: queuePayload,
+    await localDb.transaction("rw", localDb.timeEntries, localDb.syncQueue, async () => {
+      await localDb.timeEntries.put(entry);
+      await this.enqueue({
+        entityType: "time_entries",
+        entityId: id,
+        operation: entry.deletedAt ? "soft_delete" : "upsert",
+        payload: queuePayload,
+      });
     });
 
     return entry;

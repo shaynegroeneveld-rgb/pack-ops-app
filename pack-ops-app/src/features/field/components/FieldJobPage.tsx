@@ -1,3 +1,5 @@
+import { RecordedTime } from "./RecordedTime";
+import { canEditWorkbenchTimeEntry } from "@/services/permissions/workbench-permissions";
 import { JOB_STATUSES, type JobStatus } from "@/domain/enums";
 import { canUpdateWorkbenchJobStatus } from "@/services/permissions/workbench-permissions";
 import "./field-job.css";
@@ -639,14 +641,11 @@ function AuthenticatedFieldJobPage({jobId, currentUser}: FieldJobPageProps & {cu
                 </div>
               </div>
             ) : null}
-            {selectedTimeEntries.slice(0, 4).map((entry) => (
-              <div key={entry.id} style={{ ...softCardStyle(), padding: "12px" }}>
-                <strong style={{ display: "block", color: fieldColors.white }}>{formatHours(entry.hours)}</strong>
-                <span style={{ color: fieldColors.whiteSoft, fontSize: "13px", overflowWrap: "anywhere" }}>
-                  {entry.description ?? "Field labour"} · {entry.workDate}
-                </span>
-              </div>
-            ))}
+            <RecordedTime entries={selectedTimeEntries} parts={jobParts}
+              worker={entry => entry.userId === currentUser.user.id ? "You" : userNamesById.get(entry.userId) ?? "Crew"}
+              canEdit={entry => canEditWorkbenchTimeEntry(currentUser.user, entry, selectedJobCard.assignments)}
+              save={input => workbench.updateTimeEntry.mutateAsync(input)}
+            />
           </div>,
         )}
 
