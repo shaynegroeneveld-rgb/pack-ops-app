@@ -57,7 +57,7 @@ export class ActionItemsRepositoryImpl
     const queued = await localDb.syncQueue.filter(entry => entry.orgId === this.context.orgId && entry.actorUserId === this.context.actorUserId && entry.entityType === "action_items").toArray();
     const queuedIds = new Set(queued.map(entry => entry.entityId));
     await localDb.actionItems.bulkPut(items.filter(item => !queuedIds.has(item.id)));
-    const pendingItems = await localDb.actionItems.filter(item => item.orgId === this.context.orgId && queuedIds.has(item.id)).toArray();
+    const pendingItems = queuedIds.size ? await localDb.actionItems.where("id").anyOf([...queuedIds]).filter(item => item.orgId === this.context.orgId).toArray() : [];
     const merged = new Map(items.map(item => [item.id, item]));
     pendingItems.forEach(item => merged.set(item.id,item));
     const filter = options?.filter;

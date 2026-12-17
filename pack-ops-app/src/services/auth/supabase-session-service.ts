@@ -12,7 +12,20 @@ const PROFILE_KEY = "pack-ops:offline-profile";
 export class SupabaseSessionService implements SessionService {
   constructor(private readonly client: SupabaseClient<Database>) {}
 
+  // Initial session lookup and auth events can overlap. Only share an in-flight
+  // profile read for the same identity and token, never a completed result.
+  private pendingProfile?: { userId: string; token: string; read: ReturnType<SupabaseSessionService["fetchUser"]> } | undefined;
+
   private async loadUser(session: Session) {
+    const pending = this.pendingProfile;
+    if (pending && pending.userId === session.user.id && pending.token === session.access_token) return pending.read;
+    const read = this.fetchUser(session);
+    this.pendingProfile = { userId: session.user.id, token: session.access_token, read };
+    try { return await read; }
+    finally { if (this.pendingProfile?.read === read) this.pendingProfile = undefined; }
+  }
+
+  private async fetchUser(session: Session) {
     const { data, error } = await this.client
       .from("users")
       .select("*")

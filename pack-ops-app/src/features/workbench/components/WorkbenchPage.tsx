@@ -1445,6 +1445,8 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
     deleteManualActualCostLine,
     openAttachment,
   } = useWorkbenchSlice(currentUser, {
+    loadContacts: showCreateJob || showEditJob,
+    loadJobTypes: showCreateJob,
     selectedJobId,
     activeTab: jobScreen === "attachments" ? "attachments" : jobScreen === "actuals" ? "actuals" : "activity",
   });

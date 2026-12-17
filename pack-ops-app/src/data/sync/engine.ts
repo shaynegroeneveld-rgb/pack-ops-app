@@ -104,6 +104,18 @@ export class SyncEngine {
     ]);
   }
 
+  async refreshJobCards(): Promise<void> {
+    if (isOffline()) return;
+    // Independent cursors. Keep deletion and queued-row handling in the gateway.
+    await Promise.all(["jobs", "job_assignments", "time_entries", "action_items"].map(
+      table => this.deps.pull.refresh([{ table }]),
+    ));
+  }
+
+  async refreshTimers(): Promise<void> {
+    if (!isOffline()) await this.deps.pull.refresh([{ table: "active_timers" }]);
+  }
+
   async refreshWorkbench(): Promise<void> {
     if (isOffline()) return;
     await this.deps.pull.refresh([

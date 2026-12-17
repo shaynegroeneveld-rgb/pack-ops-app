@@ -1,5 +1,9 @@
 import {it,expect,vi,beforeEach} from 'vitest';
-const {rows,queued,db}=vi.hoisted(()=>{const rows=new Map(),queued=new Map();const table=(store:Map<any,any>)=>({get:async(id:string)=>store.get(id),put:async(row:any)=>store.set(row.id,row),bulkPut:async(data:any[])=>data.forEach(row=>store.set(row.id,row)),filter:(fn:any)=>({toArray:async()=>[...store.values()].filter(fn)})});return {rows,queued,db:{actionItems:table(rows),syncQueue:table(queued),transaction:async(...args:any[])=>args.at(-1)()}};});
+const {rows,queued,db}=vi.hoisted(()=>{const rows=new Map(),queued=new Map();const table=(store:Map<any,any>)=>({get:async(id:string)=>store.get(id),
+where:(key:string)=>({anyOf:(ids:string[])=>({filter:(fn:any)=>({
+  toArray:async()=>[...store.values()].filter(row=>ids.includes(row[key]) && fn(row))
+})})}),
+put:async(row:any)=>store.set(row.id,row),bulkPut:async(data:any[])=>data.forEach(row=>store.set(row.id,row)),filter:(fn:any)=>({toArray:async()=>[...store.values()].filter(fn)})});return {rows,queued,db:{actionItems:table(rows),syncQueue:table(queued),transaction:async(...args:any[])=>args.at(-1)()}};});
 vi.mock('@/data/dexie/db',()=>({localDb:db}));
 import {ActionItemsRepositoryImpl} from '@/data/repositories/action-items.repository.impl';
 beforeEach(()=>{rows.clear();queued.clear();});

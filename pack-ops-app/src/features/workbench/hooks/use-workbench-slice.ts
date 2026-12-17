@@ -58,7 +58,7 @@ function getRunningTimerPersistKey(draft: TimeEntryDraft | null): string | null 
 
 export function useWorkbenchSlice(
   authenticatedUser: AuthenticatedUser,
-  options?: { selectedJobId?: string | null; activeTab?: "overview" | "activity" | "attachments" | "actuals" },
+  options?: { loadContacts?: boolean; loadJobTypes?: boolean; selectedJobId?: string | null; activeTab?: "overview" | "activity" | "attachments" | "actuals" },
 ) {
   const queryClient = useQueryClient();
   const client = getSupabaseClient(import.meta.env);
@@ -138,13 +138,13 @@ export function useWorkbenchSlice(
   const contactsQuery = useQuery({
     queryKey: ["workbench", "contacts", authenticatedUser.user.id],
     queryFn: () => service.listContactOptions(),
-    enabled: capabilities.canCreateJob,
+    enabled: capabilities.canCreateJob && (options?.loadContacts ?? true),
   });
 
   const jobTypeOptionsQuery = useQuery({
     queryKey: ["workbench", "job-types", authenticatedUser.user.id],
     queryFn: () => service.listJobTypeOptions(),
-    enabled: capabilities.canCreateJob,
+    enabled: capabilities.canCreateJob && (options?.loadJobTypes ?? true),
   });
 
   const assignableUsersQuery = useQuery({
@@ -827,13 +827,13 @@ export function useWorkbenchSlice(
       sourceAssemblyMultiplier?: number | null;
     }) => service.createJobMaterial(input),
     onSuccess: async (createdLine, input) => {
+      await queryClient.cancelQueries({ queryKey: activeWorkspaceKey, exact: true });
       updateWorkspaceMaterialCollection(input.kind, createdLine, input);
       setFeedback({
         tone: "success",
         text: input.kind === "used" ? "Actual material added." : "Material needed added.",
       });
-      await queryClient.invalidateQueries({ queryKey: activeWorkspaceKey });
-      await queryClient.refetchQueries({ queryKey: activeWorkspaceKey, type: "active" });
+      void queryClient.invalidateQueries({ queryKey: activeWorkspaceKey, exact: true });
     },
     onError: (error) => {
       setFeedback({ tone: "error", text: getFriendlyErrorMessage(error, "Could not save the material entry.") });
@@ -855,6 +855,7 @@ export function useWorkbenchSlice(
       sectionName?: string | null;
     }) => service.updateJobMaterial(input),
     onSuccess: async (updatedLine, input) => {
+      await queryClient.cancelQueries({ queryKey: activeWorkspaceKey, exact: true });
       patchActiveWorkspace((current) => ({
         ...current,
         usedMaterials: (current.usedMaterials ?? []).map((line: any) =>
@@ -865,8 +866,7 @@ export function useWorkbenchSlice(
         ),
       }));
       setFeedback({ tone: "success", text: "Material entry updated." });
-      await queryClient.invalidateQueries({ queryKey: activeWorkspaceKey });
-      await queryClient.refetchQueries({ queryKey: activeWorkspaceKey, type: "active" });
+      void queryClient.invalidateQueries({ queryKey: activeWorkspaceKey, exact: true });
     },
     onError: (error) => {
       setFeedback({ tone: "error", text: getFriendlyErrorMessage(error, "Could not update the material entry.") });
@@ -876,14 +876,14 @@ export function useWorkbenchSlice(
   const deleteJobMaterial = useMutation({
     mutationFn: (jobMaterialId: string) => service.deleteJobMaterial(jobMaterialId),
     onSuccess: async (_, deletedId) => {
+      await queryClient.cancelQueries({ queryKey: activeWorkspaceKey, exact: true });
       patchActiveWorkspace((current) => ({
         ...current,
         usedMaterials: (current.usedMaterials ?? []).filter((line: any) => line.id !== deletedId),
         neededMaterials: (current.neededMaterials ?? []).filter((line: any) => line.id !== deletedId),
       }));
       setFeedback({ tone: "success", text: "Material entry removed." });
-      await queryClient.invalidateQueries({ queryKey: activeWorkspaceKey });
-      await queryClient.refetchQueries({ queryKey: activeWorkspaceKey, type: "active" });
+      void queryClient.invalidateQueries({ queryKey: activeWorkspaceKey, exact: true });
     },
     onError: (error) => {
       setFeedback({

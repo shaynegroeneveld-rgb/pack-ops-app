@@ -393,28 +393,42 @@ export function AppShell() {
       return;
     }
 
-    async function loadBranding() {
+    const cacheKey = JSON.stringify(["branding-v1", orgId, currentUser?.user.id]);
+    let generation = 0;
+    async function loadBranding(force = false) {
+      const request = ++generation;
       try {
-        const [{ data: settingsData }, { data: orgData }] = await Promise.all([
+        if (force) sessionStorage.removeItem(cacheKey);
+        const cached = JSON.parse(sessionStorage.getItem(cacheKey) ?? "null");
+        if (!force && cached && cached.expires > Date.now() && typeof cached.name === "string"
+            && (cached.logo === null || typeof cached.logo === "string")) {
+          setLogoDataUrl(cached.logo);
+          setCompanyName(cached.name);
+          return;
+        }
+      } catch { /* Storage may be disabled. */ }
+      setLogoDataUrl(null);
+      setCompanyName("Pack Electric");
+      try {
+        const [settings, org] = await Promise.all([
           client.from("app_settings").select("logo_b64").maybeSingle(),
           client.from("orgs").select("name").eq("id", orgId).maybeSingle(),
         ]);
-        if (!isMounted) {
-          return;
+        if (!isMounted || generation !== request) return;
+        const logo = buildLogoDataUrl(settings.data?.logo_b64);
+        const name = org.data?.name?.trim() || "Pack Electric";
+        setLogoDataUrl(logo);
+        setCompanyName(name);
+        if (!settings.error && !org.error) {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify({ logo, name, expires: Date.now() + 300_000 }));
+          } catch { /* A large logo may exceed the storage quota. */ }
         }
-        setLogoDataUrl(buildLogoDataUrl(settingsData?.logo_b64 ?? null));
-        setCompanyName(orgData?.name?.trim() || "Pack Electric");
-      } catch {
-        if (!isMounted) {
-          return;
-        }
-        setLogoDataUrl(null);
-        setCompanyName("Pack Electric");
-      }
+      } catch { /* Keep the fallback branding and retry on next load. */ }
     }
 
     const handleSettingsUpdated = () => {
-      void loadBranding();
+      void loadBranding(true);
     };
 
     void loadBranding();
@@ -424,7 +438,7 @@ export function AppShell() {
       isMounted = false;
       window.removeEventListener(SETTINGS_UPDATED_EVENT, handleSettingsUpdated);
     };
-  }, [client, currentUser?.user.orgId]);
+  }, [client, currentUser?.user.orgId, currentUser?.user.id]);
 
   const syncPresentation = getSyncIndicatorPresentation({
     ...syncIndicator,

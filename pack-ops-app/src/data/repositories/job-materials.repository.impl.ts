@@ -56,7 +56,7 @@ export class JobMaterialsRepositoryImpl implements JobMaterialsRepository {
     await localDb.jobMaterials.filter(row => matches(row) && !ids.has(row.id) && !serverIds.has(row.id)).delete();
     await localDb.jobMaterials.bulkPut(materials.filter(row => !ids.has(row.id)));
     const merged = new Map(materials.map(row => [row.id, row]));
-    (await localDb.jobMaterials.filter(row => row.orgId === this.context.orgId && ids.has(row.id)).toArray()).forEach(row => merged.set(row.id, row));
+    (ids.size ? await localDb.jobMaterials.where("id").anyOf([...ids]).filter(row => row.orgId === this.context.orgId).toArray() : []).forEach(row => merged.set(row.id, row));
     return [...merged.values()].filter(row => !row.deletedAt && (!ids.has(row.id) || matches(row)));
   }
 

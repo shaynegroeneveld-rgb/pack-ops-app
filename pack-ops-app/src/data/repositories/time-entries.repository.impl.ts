@@ -54,7 +54,7 @@ export class TimeEntriesRepositoryImpl
     const ids = new Set(pending.map(row => row.entityId));
     await localDb.timeEntries.bulkPut(entries.filter(row => !ids.has(row.id)));
     const merged = new Map(entries.map(row => [row.id, row]));
-    (await localDb.timeEntries.filter(row => row.orgId === this.context.orgId && ids.has(row.id)).toArray()).forEach(row => merged.set(row.id, row));
+    (ids.size ? await localDb.timeEntries.where("id").anyOf([...ids]).filter(row => row.orgId === this.context.orgId).toArray() : []).forEach(row => merged.set(row.id, row));
     return [...merged.values()].filter(row => !row.deletedAt && (!options?.filter?.jobId || row.jobId === options.filter.jobId)
       && (!options?.filter?.userId || row.userId === options.filter.userId) && (!options?.filter?.statuses?.length || options.filter.statuses.includes(row.status)));
   }

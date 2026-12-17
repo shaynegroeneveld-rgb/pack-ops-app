@@ -78,12 +78,6 @@ export interface WorkbenchJobCard {
   contactSubtitle: string | null;
   assignments: JobAssignment[];
   neededMaterialsCount: number;
-  neededMaterialsPreview: Array<{
-    id: string;
-    name: string;
-    quantity: number;
-    note: string | null;
-  }>;
   timeEntries: TimeEntry[];
   actionItems: ActionItem[];
   paperworkActivity: {
@@ -352,17 +346,16 @@ export class WorkbenchService {
   }
 
   private async listOnlineJobCards(): Promise<WorkbenchJobCard[]> {
-    await this.sync.refreshWorkbench();
+    const refreshed = this.sync.refreshJobCards();
     const canViewCompanyPaperwork = this.currentUser.role === "owner" || this.currentUser.role === "office";
 
-    const [jobs, assignments, timeEntries, actionItems, contacts, jobMaterials, catalogItems, manualCosts, notes, documents, invoicesResponse] = await Promise.all([
-      this.jobs.list(),
-      this.jobAssignments.list(),
-      this.timeEntries.list(),
-      this.actionItems.list(),
+    const [jobs, assignments, timeEntries, actionItems, contacts, jobMaterials, manualCosts, notes, documents, invoicesResponse] = await Promise.all([
+      refreshed.then(() => this.jobs.list()),
+      refreshed.then(() => this.jobAssignments.list()),
+      refreshed.then(() => this.timeEntries.list()),
+      refreshed.then(() => this.actionItems.list()),
       this.contacts.list(),
       this.jobMaterials.list(),
-      this.catalogItems.list({ filter: { includeInactive: true } }),
       canViewCompanyPaperwork ? this.jobManualActualCostLines.list() : Promise.resolve([]),
       canViewCompanyPaperwork ? this.notes.list({ entityType: "jobs" }) : Promise.resolve([]),
       canViewCompanyPaperwork ? this.documents.list({ entityType: "jobs" }) : Promise.resolve([]),
@@ -372,19 +365,30 @@ export class WorkbenchService {
     ]);
     if (invoicesResponse.error) throw invoicesResponse.error;
     const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
-    const catalogItemsById = new Map(catalogItems.map((item) => [String(item.id), item]));
-
-    console.info("[WorkbenchService] listJobCards fetched", {
-      jobs: jobs.map((job) => ({ id: job.id, title: job.title, orgId: job.orgId, status: job.status })),
-      assignments: assignments.map((assignment) => ({
-        id: assignment.id,
-        jobId: assignment.jobId,
-        userId: assignment.userId,
-      })),
-      currentUser: {
-        id: this.currentUser.id,
-        role: this.currentUser.role,
-      },
+    // Preserve repository order while avoiding a full scan per job.
+    function group<T>(rows: readonly T[], key: (row: T) => string | null | undefined) {
+      const index = new Map<string, T[]>();
+      for (const row of rows) {
+        const id = key(row);
+        if (id == null) continue;
+        const bucket = index.get(id);
+        if (bucket) bucket.push(row);
+        else index.set(id, [row]);
+      }
+      return (id: string) => index.get(id) ?? [];
+    }
+    const assignmentsFor = group(assignments, row => row.jobId);
+    const materialsFor = group(jobMaterials, row => row.jobId);
+    const timesFor = group(timeEntries, row => row.jobId);
+    const costsFor = group(manualCosts, row => row.jobId);
+    const notesFor = group(notes, row => row.entityId);
+    const uploadsFor = group(documents, row => row.entityId);
+    const invoicesFor = group(invoicesResponse.data ?? [], row => row.job_id);
+    const timeJobs = new Map<string, string>(timeEntries.map(row => [row.id, row.jobId]));
+    const actionsFor = group(actionItems, item => {
+      if (!isWorkbenchEntityRef(item)) return null;
+      if (item.entityType === "jobs") return item.entityId;
+      return item.entityType === "time_entries" ? timeJobs.get(item.entityId) : null;
     });
 
     return jobs
@@ -392,40 +396,15 @@ export class WorkbenchService {
         if (job.tags.includes("internal-overhead") && this.currentUser.role === "field") {
           return false;
         }
-        const visible = canViewWorkbenchJob(this.currentUser, job, assignments);
-        console.info("[WorkbenchService] job visibility check", {
-          jobId: job.id,
-          title: job.title,
-          visible,
-          assignmentUserIds: assignments
-            .filter((assignment) => assignment.jobId === job.id)
-            .map((assignment) => assignment.userId),
-          currentUserId: this.currentUser.id,
-          currentUserRole: this.currentUser.role,
-        });
-        return visible;
+        return canViewWorkbenchJob(this.currentUser, job, assignmentsFor(job.id));
       })
       .map((job) => {
-        const jobAssignments = assignments.filter((assignment) => assignment.jobId === job.id);
-        const neededMaterials = jobMaterials.filter((entry) => entry.jobId === job.id && entry.kind === "needed");
-        const usedMaterials = jobMaterials.filter((entry) => entry.jobId === job.id && entry.kind === "used");
-        const jobTimeEntries = timeEntries.filter((entry) => entry.jobId === job.id);
-        const jobTimeEntryIds = new Set(jobTimeEntries.map((entry) => entry.id));
-        const jobActionItems = actionItems.filter((item) => {
-          if (!isWorkbenchEntityRef(item)) {
-            return false;
-          }
-
-          if (item.entityType === "jobs") {
-            return item.entityId === job.id;
-          }
-
-          if (item.entityType === "time_entries") {
-            return jobTimeEntryIds.has(item.entityId as TimeEntry["id"]);
-          }
-
-          return false;
-        });
+        const jobAssignments = assignmentsFor(job.id);
+        const materials = materialsFor(job.id);
+        const neededMaterials = materials.filter(entry => entry.kind === "needed");
+        const usedMaterials = materials.filter(entry => entry.kind === "used");
+        const jobTimeEntries = timesFor(job.id);
+        const jobActionItems = actionsFor(job.id);
         const lastActivityAt = [job.updatedAt, ...jobTimeEntries.map((entry) => entry.updatedAt), ...jobActionItems.map((item) => item.updatedAt)]
           .filter(Boolean)
           .sort()
@@ -464,25 +443,15 @@ export class WorkbenchService {
             .join(" · ") || null,
           assignments: jobAssignments,
           neededMaterialsCount: neededMaterials.length,
-          neededMaterialsPreview: neededMaterials.slice(0, 3).map((item) => ({
-            id: String(item.id),
-            name:
-              item.displayName?.trim() ||
-              item.skuSnapshot?.trim() ||
-              catalogItemsById.get(String(item.catalogItemId))?.name ||
-              "Material",
-            quantity: item.quantity,
-            note: item.note ?? null,
-          })),
           timeEntries: jobTimeEntries,
           actionItems: jobActionItems,
           paperworkActivity: {
             materialTimestamps: usedMaterials.map((entry) => entry.updatedAt || entry.createdAt),
-            manualCostTimestamps: manualCosts.filter((entry) => entry.jobId === job.id).map((entry) => entry.updatedAt || entry.createdAt),
-            noteTimestamps: notes.filter((entry) => entry.entityId === job.id).map((entry) => entry.updatedAt || entry.createdAt),
-            uploadTimestamps: documents.filter((entry) => entry.entityId === job.id).map((entry) => entry.updatedAt || entry.createdAt),
-            invoiceTimestamps: (invoicesResponse.data ?? []).filter((entry) => entry.job_id === job.id).map((entry) => entry.created_at),
-            permitTimestamps: manualCosts.filter((entry) => entry.jobId === job.id && isTsbcPermitLine(entry)).map((entry) => entry.updatedAt || entry.createdAt),
+            manualCostTimestamps: costsFor(job.id).map((entry) => entry.updatedAt || entry.createdAt),
+            noteTimestamps: notesFor(job.id).map((entry) => entry.updatedAt || entry.createdAt),
+            uploadTimestamps: uploadsFor(job.id).map((entry) => entry.updatedAt || entry.createdAt),
+            invoiceTimestamps: invoicesFor(job.id).map((entry) => entry.created_at),
+            permitTimestamps: costsFor(job.id).filter((entry) => isTsbcPermitLine(entry)).map((entry) => entry.updatedAt || entry.createdAt),
           },
           permissions,
           workflow: deriveJobWorkflowFlags({
@@ -515,8 +484,9 @@ export class WorkbenchService {
       return [];
     }
 
-    const [timers, jobs, usersResponse] = await Promise.all([
-      this.activeTimers.list(),
+    const timers = await this.activeTimers.list();
+    if (!timers.length) return [];
+    const [jobs, usersResponse] = await Promise.all([
       this.jobs.list(),
       this.client
         .from("users")
@@ -1758,7 +1728,7 @@ export class WorkbenchService {
   }
 
   async restoreActiveTimerDraft(): Promise<TimeEntryDraft | null> {
-    await this.sync.refreshWorkbench();
+    await this.sync.refreshTimers();
     const activeTimer = await this.activeTimers.getCurrentForUser(this.currentUser.id);
     if (!activeTimer) {
       await this.activeTimers.clearLocalForUser(this.currentUser.id);
