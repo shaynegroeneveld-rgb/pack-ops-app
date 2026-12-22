@@ -1,3 +1,4 @@
+import { InvoiceChecks, InvoicePdf, type InvoiceCheck } from "./InvoiceChecks";
 import { reviewUnitsMatch, suggestPriceReviewMaterials } from "@/services/materials/price-review-matches";
 import type { CatalogItem } from "@/domain/materials/types";
 import { MaterialSearchSelect } from "./MaterialSearchSelect";
@@ -43,7 +44,7 @@ export function AutomaticPricesPanel({
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"completed" | "review">("review");
   const [limit, setLimit] = useState(30);
-  const [fileError, setFileError] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ title: string; path?: string; invoice?: string } | null>(null);
   const db = getSupabaseClient(import.meta.env);
   const status = useQuery({
     queryKey: ["ebh-price-status", orgId],
@@ -64,14 +65,7 @@ export function AutomaticPricesPanel({
           .select("id", { count: "exact", head: true })
           .eq("org_id", orgId)
           .in("status", ["pending", "retry"]),
-        db
-          .from("ebh_invoice_queue")
-          .select("id,file_name,error,storage_path")
-          .eq("org_id", orgId)
-          .eq("status", "review")
-          .not("error", "is", null)
-          .order("created_at", { ascending: false })
-          .limit(30),
+        db.rpc("ebh_review_documents", { p_org: orgId }),
       ]);
       for (const r of [cfg, review, waiting, documents])
         if (r.error) throw r.error;
@@ -79,7 +73,7 @@ export function AutomaticPricesPanel({
         cfg: cfg.data,
         review: review.count ?? 0,
         waiting: waiting.count ?? 0,
-        documents: documents.data ?? [],
+        documents: (documents.data ?? []) as InvoiceCheck[],
       };
     },
     refetchInterval: 60000,
@@ -102,33 +96,6 @@ export function AutomaticPricesPanel({
       return data;
     },
   });
-  async function source(invoice: string) {
-    setFileError(null);
-    const { data, error } = await db
-      .from("ebh_invoice_queue")
-      .select("storage_path")
-      .eq("org_id", orgId)
-      .eq("invoice_number", invoice)
-      .not("storage_path", "is", null)
-      .limit(1)
-      .maybeSingle();
-    if (error || !data) {
-      setFileError("The source invoice could not be opened.");
-      return;
-    }
-    await openPdf(data.storage_path);
-  }
-  async function openPdf(path: string | null) {
-    if (!path) return;
-    const { data, error } = await db.storage
-      .from("documents")
-      .createSignedUrl(path, 60);
-    if (error || !data) {
-      setFileError("The source invoice could not be opened.");
-      return;
-    }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
-  }
   async function reviewPrice(
     row: { id: string; catalog_item_id: string | null },
     usePrice: boolean,
@@ -137,7 +104,6 @@ export function AutomaticPricesPanel({
   ) {
     setBusy(row.id);
     setRowFeedback(null);
-    setFileError(null);
     try {
       let cost: number | null = null;
       if (usePrice && !createMaterial) {
@@ -190,6 +156,7 @@ export function AutomaticPricesPanel({
   const data = status.data;
   if (!data?.cfg) return null;
   const cfg = data.cfg;
+  const reviewCount = data.review + data.documents.filter(doc => !doc.checked_at).length;
   const stale =
     cfg.last_completed_at &&
     Date.now() - Date.parse(cfg.last_completed_at) > 36 * 3600000;
@@ -235,7 +202,7 @@ export function AutomaticPricesPanel({
         <button onClick={() => setOpen(!open)} aria-expanded={open}>
           {open
             ? "Hide price activity"
-            : `Price activity${data.review + data.documents.length ? ` (${data.review + data.documents.length} to review)` : ""}`}
+            : `Price activity${reviewCount ? ` (${reviewCount} to review)` : ""}`}
         </button>
       </div>
       {open && (
@@ -255,7 +222,7 @@ export function AutomaticPricesPanel({
             }}
           >
             <button aria-pressed={view === "review"} style={{background: view === "review" ? "#fff0d9" : "white", border: "1px solid #cc9b48", borderRadius: 8, padding: "10px 14px", fontWeight: 700}} onClick={() => {setView("review"); setLimit(30); setRowFeedback(null);}}>
-              Needs review ({data.review + data.documents.length})
+              Needs review ({reviewCount})
             </button>
             <button aria-pressed={view === "completed"} style={{background: view === "completed" ? "#e3f3ea" : "white", border: "1px solid #83b298", borderRadius: 8, padding: "10px 14px", fontWeight: 700}} onClick={() => {setView("completed"); setLimit(30); setRowFeedback(null);}}>
               Completed / updated
@@ -271,7 +238,9 @@ export function AutomaticPricesPanel({
           </div>
           <h3>{view === "review" ? "Needs your review" : "Completed price activity"}</h3>
           <p>{view === "review" ? "Only unresolved prices and invoices appear here. Completed items move to the other tab." : "These prices have been updated, confirmed or skipped. No action is needed here."}</p>
-          {fileError && <p role="alert">{fileError}</p>}
+          <InvoiceChecks key={orgId + view} checked={view === "completed"} documents={data.documents}
+            refresh={() => status.refetch()} onView={doc => setPdf({ title: doc.file_name, path: doc.storage_path! })} />
+          {pdf && <InvoicePdf file={pdf} orgId={orgId} close={() => setPdf(null)} />}
           {view === "review" && rowFeedback && !rowFeedback.error && <p role="status">{rowFeedback.message}</p>}
           {history.error && <p role="alert">Could not load price activity.</p>}
           {history.data?.length === 0 && (
@@ -335,7 +304,7 @@ export function AutomaticPricesPanel({
                   >
                     Find material
                   </button>
-                  <button onClick={() => void source(row.invoice_number)}>
+                  <button onClick={() => setPdf({ title: "Invoice " + row.invoice_number, invoice: row.invoice_number })}>
                     View invoice
                   </button>
                   {row.status === "review" && (
@@ -389,24 +358,6 @@ export function AutomaticPricesPanel({
             >
               Show more price activity
             </button>
-          )}
-          {view === "review" && data.documents.length > 0 && (
-            <>
-              <h3>Invoices needing a check</h3>
-              <p>These invoices were not used to change prices.</p>
-              {data.documents.map((doc) => (
-                <div key={doc.id} style={{ marginTop: 8 }}>
-                  {doc.file_name} ·{" "}
-                  {reasons[doc.error ?? ""] ??
-                    "Invoice layout or totals need checking."}{" "}
-                  {doc.storage_path && (
-                    <button onClick={() => void openPdf(doc.storage_path)}>
-                      View PDF
-                    </button>
-                  )}
-                </div>
-              ))}
-            </>
           )}
         </div>
       )}

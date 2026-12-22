@@ -298,5 +298,40 @@ await test("an archived material does not block explicit creation of an active r
   await db.query('select ebh_review_create_material($1)',[h.id]);
   assert.equal((await db.query("select count(*) as n from catalog_items where sku='ARCHIVEDSKU' and deleted_at is null")).rows[0].n,1);
 });
+await db.exec("create schema storage; create table storage.objects(bucket_id text,name text,metadata jsonb)");
+await db.exec(fs.readFileSync("supabase/migrations/0083_ebh_document_review.sql","utf8"));
+const queuePart = (part, token) => db.query("select ebh_queue_part($1,'mail',$2,$3,'Inv.pdf',now())",[org,part,token]);
+const groups = async () => (await db.query("select ebh_review_documents($1) as docs",[org])).rows[0].docs;
+await test("overlapping scans keep one record per part even with changed attachment tokens",async()=>{
+  await queuePart("1","first"); await queuePart("1","changed"); await queuePart("2","second");
+  assert.equal((await db.query("select count(*) n from ebh_invoice_queue where message_id='mail'")).rows[0].n,2);
+});
+await test("check and restore copies together without hiding revised files or changing costs",async()=>{
+  await queuePart("3","revision");
+  await db.exec(`update ebh_invoice_queue set status='review',error='unknown_pricing_unit',
+    storage_path=org_id||'/ebh-prices/'||id||'.pdf' where message_id='mail';
+    insert into storage.objects select 'documents',storage_path,jsonb_build_object('eTag',case when gmail_part_id='3' then 'B' else 'A' end)
+    from ebh_invoice_queue where message_id='mail'`);
+  const prices = async () => (await db.query("select id,cost_price from catalog_items order by id")).rows;
+  const before=await prices(), docs=await groups();
+  assert.equal(docs.length,2);
+  const id=docs.find(d=>d.copies===2).id;
+  await db.query("select ebh_check_document($1,true)",[id]);
+  assert.equal((await groups()).filter(d=>!d.checked_at).length,1);
+  await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/document_changed/);
+  await db.query("select ebh_check_document($1,false)",[id]);
+  assert.equal((await groups()).filter(d=>!d.checked_at).length,2);
+  assert.deepEqual(await prices(),before);
+  await assert.rejects(db.query("select ebh_check_document($1,true)",[q]),/document_changed/);
+});
+await test("field users cannot check invoices and other organizations cannot see them",async()=>{
+  const id=(await groups())[0].id;
+  await db.exec("create or replace function fn_current_role() returns text language sql as $$ select 'field'::text $$");
+  assert.deepEqual(await groups(),[]);
+  await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/not_authorized/);
+  await db.exec("create or replace function fn_current_role() returns text language sql as $$ select 'office'::text $$; create or replace function fn_current_org_id() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000002'::uuid $$");
+  assert.deepEqual(await groups(),[]);
+  await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/document_changed/);
+});
 console.log(`${passed} database checks passed`);
 await db.close();

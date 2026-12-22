@@ -120,23 +120,14 @@ async function scan(cfg: any, token: string) {
     for (const p of parts(message.payload).filter(
       (p) => p.mimeType === "application/pdf" && /\.pdf$/i.test(p.filename),
     )) {
-      await check(
-        db
-          .from("ebh_invoice_queue")
-          .upsert(
-            {
-              org_id: cfg.org_id,
-              message_id: message.id,
-              attachment_id: p.body.attachmentId,
-              file_name: p.filename,
-              received_at: new Date(Number(message.internalDate)).toISOString(),
-            },
-            {
-              onConflict: "org_id,message_id,attachment_id",
-              ignoreDuplicates: true,
-            },
-          ),
-      );
+      await check(db.rpc("ebh_queue_part", {
+        p_org: cfg.org_id,
+        p_message: message.id,
+        p_part: p.partId ?? null,
+        p_attachment: p.body.attachmentId,
+        p_name: p.filename,
+        p_received: new Date(Number(message.internalDate)).toISOString(),
+      }));
     }
   }
   await check(
