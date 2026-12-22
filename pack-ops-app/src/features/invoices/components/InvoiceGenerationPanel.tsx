@@ -1,3 +1,4 @@
+import { invoiceParts } from "@/domain/invoices/part-selection";
 import { Fragment } from "react";
 
 import type {
@@ -357,6 +358,7 @@ export function InvoiceGenerationPanel({
   const hasVisibleLines = Boolean(preview && preview.lines.length > 0);
   const materialSubtotal = sumLineSubtotals(materialLines);
   const laborSubtotal = sumLineSubtotals(laborLines);
+  const parts = invoiceParts(actualInvoiceControls);
   const previewSections = preview ? groupPreviewSections(preview.lines) : [];
 
   return (
@@ -401,7 +403,7 @@ export function InvoiceGenerationPanel({
                   laborSubtotal,
                 });
               }}
-              disabled={!preview || isSavePending}
+              disabled={!hasVisibleLines || isSavePending}
             >
               Print
             </button>
@@ -486,27 +488,41 @@ export function InvoiceGenerationPanel({
                 Set sell-side billing for this invoice.
               </p>
             </div>
+            <fieldset disabled={isPreviewPending || isSavePending || !preview}
+              style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <legend style={{ fontWeight: 600, padding: 0 }}>Invoice parts</legend>
+              <p style={{ margin: "4px 0 8px", color: "#5b6475" }}>
+                Tap one or more parts to include. Tap again to remove.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {[null, ...actualPartOptions].map(name => {
+                  const active = name === null ? parts === null : Boolean(parts?.includes(name));
+                  return (
+                    <button key={name === null ? "all" : "part:" + name} type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (name === null && active) return;
+                        const next = name === null ? null : active
+                          ? parts?.filter(part => part !== name) ?? []
+                          : [...(parts ?? []), name];
+                        onActualInvoiceControlsChange({
+                          ...actualInvoiceControls, invoicePartName: null, invoicePartNames: next,
+                        });
+                      }}
+                      style={{ minHeight: 42, borderRadius: 22, padding: "8px 14px", overflowWrap: "anywhere",
+                        background: active ? "#632621" : "#fff", color: active ? "#fff" : "#334155",
+                        border: active ? "1px solid #632621" : "1px solid #cbd5e1" }}>
+                      {active && <span aria-hidden="true">✓ </span>}{name ?? "All Parts"}
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="status" style={{ marginTop: 8 }}>
+                {parts === null ? "All parts included" : parts.length === 0 ? "Select a part to include its actuals."
+                  : parts.length + (parts.length === 1 ? " part selected" : " parts selected")}
+              </div>
+            </fieldset>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
-              <label style={{ display: "grid", gap: "6px" }}>
-                <span style={{ color: "#5b6475", fontSize: "13px" }}>Invoice Part</span>
-                <select
-                  value={actualInvoiceControls.invoicePartName ?? ""}
-                  onChange={(event) =>
-                    onActualInvoiceControlsChange({
-                      ...actualInvoiceControls,
-                      invoicePartName: event.target.value || null,
-                    })
-                  }
-                  style={{ fontSize: "16px" }}
-                >
-                  <option value="">All Parts</option>
-                  {actualPartOptions.map((partName) => (
-                    <option key={partName} value={partName}>
-                      {partName}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ color: "#5b6475", fontSize: "13px" }}>Material Markup %</span>
                 <input
@@ -631,7 +647,7 @@ export function InvoiceGenerationPanel({
           ) : null}
 
           {draftLines.length === 0 ? (
-            <div style={{ color: "#5b6475" }}>Generate a preview to start editing lines.</div>
+            <div style={{ color: "#5b6475" }}>{selectedSource === "actuals" && preview ? "No invoice lines for this selection. Choose another part or add a manual line." : "Generate a preview to start editing lines."}</div>
           ) : (
             <div style={{ display: "grid", gap: "12px" }}>
               {draftLines.map((line, index) => {

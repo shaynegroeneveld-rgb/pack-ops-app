@@ -1,3 +1,4 @@
+import { invoiceParts } from "@/domain/invoices/part-selection";
 import { updateInvoiceNumber } from "./update-invoice-number";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -131,7 +132,7 @@ function groupActualMaterialLines(
   return Array.from(grouped.values());
 }
 
-function collapseLaborLines(lines: InvoicePreviewLine[], sectionName: string | null = null): InvoicePreviewLine[] {
+function collapseLaborLines(lines: InvoicePreviewLine[]): InvoicePreviewLine[] {
   const nonLaborLines = lines.filter((line) => line.category !== "labor");
   const laborLines = lines.filter((line) => line.category === "labor");
   if (laborLines.length === 0) {
@@ -140,7 +141,7 @@ function collapseLaborLines(lines: InvoicePreviewLine[], sectionName: string | n
 
   const groups = new Map<string, InvoicePreviewLine[]>();
   for (const line of laborLines) {
-    const part = sectionName?.trim() || line.sectionName?.trim() || "General";
+    const part = line.sectionName?.trim() || "General";
     const group = groups.get(part) ?? [];
     group.push(line);
     groups.set(part, group);
@@ -237,9 +238,10 @@ export function buildInvoicePreviewFromActuals(
   const materialMarkupPercent = Math.max(0, Number(controls.materialMarkupPercent || 0));
   const laborSellRate = Math.max(0, Number(controls.laborSellRate || 0));
   const taxRate = Math.max(0, Number(controls.taxRate || 0));
-  const selectedPartName = controls.invoicePartName?.trim() || null;
+  const parts = invoiceParts(controls);
+  const selected = parts && new Set(parts);
   const selectedPartMatches = (sectionName: string | null | undefined) =>
-    !selectedPartName || (sectionName?.trim() || "General") === selectedPartName;
+    !selected || selected.has(sectionName?.trim() || "General");
 
   const rawLaborLines: InvoicePreviewLine[] = base.labor
     .filter((entry) => entry.hours > 0)
@@ -318,7 +320,7 @@ export function buildInvoicePreviewFromActuals(
     ...rawManualLines.filter((line) => line.category !== "labor"),
     ...rawLaborLines,
     ...rawManualLines.filter((line) => line.category === "labor"),
-  ], selectedPartName);
+  ]);
 
   const subtotal = roundMoney(lines.reduce((total, line) => total + line.subtotal, 0));
   const taxAmount = roundMoney(subtotal * taxRate);
@@ -344,7 +346,7 @@ export function buildInvoicePreviewFromActuals(
       materialMarkupPercent: roundMoney(materialMarkupPercent),
       laborSellRate: roundMoney(laborSellRate),
       taxRate: roundMoney(taxRate),
-      invoicePartName: selectedPartName,
+      invoicePartNames: parts,
     },
   };
 }
@@ -483,7 +485,7 @@ export class InvoiceGenerationService {
           ? Math.max(0, Number(actualControls?.taxRate))
           : context.quote?.taxRate ?? context.settings.defaultTaxRate,
       ),
-      invoicePartName: actualControls?.invoicePartName?.trim() || null,
+      invoicePartNames: invoiceParts(actualControls),
     };
 
     const catalogById = new Map(context.catalogItems.map((item) => [item.id, item]));

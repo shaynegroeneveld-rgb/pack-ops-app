@@ -178,7 +178,7 @@ const DEFAULT_ACTUAL_INVOICE_CONTROLS: ActualInvoiceControls = {
   materialMarkupPercent: 0,
   laborSellRate: 0,
   taxRate: 0,
-  invoicePartName: null,
+  invoicePartNames: null,
 };
 const DEFAULT_INVOICE_PREVIEW_OPTIONS: InvoicePreviewOptions = {
   showMaterials: true,
@@ -3688,7 +3688,7 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
       <section style={cardStyle("#fff")}>
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
           <h3 style={{ margin: 0 }}>Job parts</h3>
-          <InfoHint text="Group actual materials and labour by part of the job, then invoice one part or all parts." />
+          <InfoHint text="Group actual materials and labour by part of the job, then invoice any combination of parts." />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px", marginTop: "12px", alignItems: "end" }}>
           <label style={{ display: "grid", gap: "6px" }}>
@@ -5031,6 +5031,11 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
           actualInvoiceControls={invoiceActualsControls}
           actualPartOptions={actualPartOptions}
           onActualInvoiceControlsChange={(controls) => {
+            if (controls.invoicePartNames !== invoiceActualsControls.invoicePartNames &&
+                JSON.stringify(invoiceDraftLines) !== JSON.stringify(createEditableInvoiceDraftLines(currentInvoicePreview)) &&
+                !window.confirm("Changing parts will rebuild the invoice lines and discard draft line edits. Continue?")) {
+              return;
+            }
             setInvoiceActualsControls(controls);
           }}
           previewOptions={invoicePreviewOptions}

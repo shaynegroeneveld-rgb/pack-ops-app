@@ -108,6 +108,8 @@ export interface ActualInvoiceControls {
   materialMarkupPercent: number;
   laborSellRate: number;
   taxRate: number;
+  invoicePartNames?: string[] | null;
+  /** Legacy single-part input. */
   invoicePartName?: string | null;
 }
 
