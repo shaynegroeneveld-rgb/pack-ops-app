@@ -4,7 +4,8 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 const db = new PGlite({ extensions: { pg_trgm } });
 await db.exec(`create extension pg_trgm; create role anon;create role authenticated;create role service_role;
-create schema auth; create table users(id uuid primary key);create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;create table orgs(id uuid primary key);create function fn_current_org_id() returns uuid language sql as $$ select null::uuid $$;create function fn_current_role() returns text language sql as $$ select 'owner'::text $$;
+create type user_role as enum ('owner','office','field','bookkeeper');
+create schema auth; create table users(id uuid primary key);create function auth.uid() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000001'::uuid $$;create table orgs(id uuid primary key);create function fn_current_org_id() returns uuid language sql as $$ select null::uuid $$;create function fn_current_role() returns user_role language sql as $$ select 'owner'::user_role $$;
 create table catalog_items(id uuid primary key default gen_random_uuid(),org_id uuid references orgs,name text,sku text,unit text,cost_price numeric,unit_price numeric,category text,notes text,aliases text[] default '{}',is_active boolean default true,deleted_at timestamptz,updated_at timestamptz default now(),updated_by uuid, unique(org_id,id));`);
 await db.exec(
   fs.readFileSync("supabase/migrations/0064_ebh_automatic_prices.sql", "utf8"),
@@ -300,6 +301,7 @@ await test("an archived material does not block explicit creation of an active r
 });
 await db.exec("create schema storage; create table storage.objects(bucket_id text,name text,metadata jsonb)");
 await db.exec(fs.readFileSync("supabase/migrations/0083_ebh_document_review.sql","utf8"));
+await db.exec(fs.readFileSync("supabase/migrations/0084_ebh_document_role_check.sql","utf8"));
 const queuePart = (part, token) => db.query("select ebh_queue_part($1,'mail',$2,$3,'Inv.pdf',now())",[org,part,token]);
 const groups = async () => (await db.query("select ebh_review_documents($1) as docs",[org])).rows[0].docs;
 await test("overlapping scans keep one record per part even with changed attachment tokens",async()=>{
@@ -324,12 +326,27 @@ await test("check and restore copies together without hiding revised files or ch
   assert.deepEqual(await prices(),before);
   await assert.rejects(db.query("select ebh_check_document($1,true)",[q]),/document_changed/);
 });
+await test("office can check and restore, missing roles cannot check, and invoice data survives",async()=>{
+  const id=(await groups()).find(d=>d.copies===2).id;
+  const invoices=async()=> (await db.query("select * from ebh_invoice_queue order by id")).rows;
+  const before=await invoices();
+  await db.exec("create or replace function fn_current_role() returns user_role language sql as $$ select null::user_role $$");
+  await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/not_authorized/);
+  await db.exec("create or replace function fn_current_role() returns user_role language sql as $$ select 'office'::user_role $$");
+  await db.exec("set role authenticated");
+  try {
+    await db.query("select ebh_check_document($1,true)",[id]);
+    assert.ok((await groups()).find(d=>d.id===id).checked_at);
+    await db.query("select ebh_check_document($1,false)",[id]);
+  } finally { await db.exec("reset role"); }
+  assert.deepEqual(await invoices(),before);
+});
 await test("field users cannot check invoices and other organizations cannot see them",async()=>{
   const id=(await groups())[0].id;
-  await db.exec("create or replace function fn_current_role() returns text language sql as $$ select 'field'::text $$");
+  await db.exec("create or replace function fn_current_role() returns user_role language sql as $$ select 'field'::user_role $$");
   assert.deepEqual(await groups(),[]);
   await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/not_authorized/);
-  await db.exec("create or replace function fn_current_role() returns text language sql as $$ select 'office'::text $$; create or replace function fn_current_org_id() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000002'::uuid $$");
+  await db.exec("create or replace function fn_current_role() returns user_role language sql as $$ select 'office'::user_role $$; create or replace function fn_current_org_id() returns uuid language sql as $$ select '00000000-0000-0000-0000-000000000002'::uuid $$");
   assert.deepEqual(await groups(),[]);
   await assert.rejects(db.query("select ebh_check_document($1,true)",[id]),/document_changed/);
 });
