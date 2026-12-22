@@ -1842,6 +1842,16 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
     });
   }
 
+  const updateSavedInvoiceNumber = useMutation({
+    mutationFn: (input: { invoice: SavedInvoiceSummary; number: string }) =>
+      invoiceService.changeInvoiceNumber(input.invoice.id, input.invoice.number, input.number),
+    onSuccess: async (number, { invoice }) => {
+      setSelectedSavedInvoice((current) => current?.id === invoice.id ? { ...current, number } : current);
+      setLocalFeedback({ tone: "success", text: `Invoice number updated to ${number}.` });
+      await Promise.allSettled([refreshWorkbench.mutateAsync(), jobWorkspaceQuery.refetch()]);
+    },
+  });
+
   const deleteInvoice = useMutation({
     mutationFn: (invoiceId: string) => invoiceService.deleteInvoice(invoiceId),
     onSuccess: async () => {
@@ -5040,6 +5050,12 @@ function AuthenticatedWorkbenchPage({currentUser,signOut}: {currentUser: NonNull
           customerName={jobWorkspace?.contactName ?? selectedJob.contactName}
           jobReference={`${selectedJob.job.number} · ${selectedJob.job.title}`}
           canDelete={canGenerateInvoices}
+          key={selectedSavedInvoice?.id ?? "closed"}
+          canEditNumber={canGenerateInvoices}
+          isUpdatingNumber={updateSavedInvoiceNumber.isPending}
+          onUpdateNumber={async (invoice, number) => {
+            await updateSavedInvoiceNumber.mutateAsync({ invoice, number });
+          }}
           isDeleting={deleteInvoice.isPending}
           onDelete={(invoice) => {
             void (async () => {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { SavedInvoiceSummary } from "@/domain/invoices/types";
 import { Modal } from "@/ui";
 
@@ -7,6 +8,9 @@ interface SavedInvoicePreviewPanelProps {
   jobReference: string;
   canDelete?: boolean;
   isDeleting?: boolean;
+  canEditNumber?: boolean;
+  isUpdatingNumber?: boolean;
+  onUpdateNumber?: (invoice: SavedInvoiceSummary, number: string) => Promise<void>;
   onDelete?: (invoice: SavedInvoiceSummary) => void;
   onClose: () => void;
 }
@@ -245,9 +249,15 @@ export function SavedInvoicePreviewPanel({
   jobReference,
   canDelete = false,
   isDeleting = false,
+  canEditNumber = false,
+  isUpdatingNumber = false,
+  onUpdateNumber,
   onDelete,
   onClose,
 }: SavedInvoicePreviewPanelProps) {
+  const [editingNumber, setEditingNumber] = useState(false);
+  const [numberDraft, setNumberDraft] = useState("");
+  const [numberError, setNumberError] = useState<string | null>(null);
   const materialSubtotal = invoice
     ? invoice.lines.filter((line) => !isLabourLine(line)).reduce((total, line) => total + line.subtotal, 0)
     : 0;
@@ -263,6 +273,13 @@ export function SavedInvoicePreviewPanel({
       footer={
         invoice ? (
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {canEditNumber && onUpdateNumber && !isDeleting && !editingNumber ? (
+              <button type="button" onClick={() => {
+                setNumberDraft(invoice.number);
+                setNumberError(null);
+                setEditingNumber(true);
+              }}>Edit Invoice Number</button>
+            ) : null}
             <button
               type="button"
               onClick={() =>
@@ -281,7 +298,7 @@ export function SavedInvoicePreviewPanel({
               <button
                 type="button"
                 onClick={() => onDelete(invoice)}
-                disabled={isDeleting}
+                disabled={isDeleting || editingNumber}
                 style={{ color: "#9b2525" }}
               >
                 {isDeleting ? "Deleting..." : "Delete Invoice"}
@@ -296,6 +313,34 @@ export function SavedInvoicePreviewPanel({
         <div style={{ color: "#5b6475" }}>
           {formatDate(invoice.createdAt)} · {invoice.status.replaceAll("_", " ")}
         </div>
+
+        {editingNumber && onUpdateNumber ? (
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const number = numberDraft.trim();
+            if (!number || number === invoice.number) {
+              setNumberError("Enter a different invoice number.");
+              return;
+            }
+            setNumberError(null);
+            try {
+              await onUpdateNumber(invoice, number);
+              setEditingNumber(false);
+            } catch (error) {
+              setNumberError(error instanceof Error ? error.message : "Could not update invoice number.");
+            }
+          }} style={{ display: "grid", gap: "8px", border: "1px solid #d9dfeb", borderRadius: "12px", padding: "12px" }}>
+            <label style={{ display: "grid", gap: "4px" }}>
+              Invoice Number
+              <input value={numberDraft} onChange={(event) => setNumberDraft(event.target.value)} disabled={isUpdatingNumber} autoFocus />
+            </label>
+            {numberError ? <div role="alert" style={{ color: "#9b2525" }}>{numberError}</div> : null}
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button type="submit" disabled={isUpdatingNumber}>{isUpdatingNumber ? "Saving..." : "Save Number"}</button>
+              <button type="button" disabled={isUpdatingNumber} onClick={() => setEditingNumber(false)}>Cancel</button>
+            </div>
+          </form>
+        ) : null}
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
           <div style={{ border: "1px solid #e4e8f1", borderRadius: "12px", padding: "12px", background: "#f8fafc" }}>

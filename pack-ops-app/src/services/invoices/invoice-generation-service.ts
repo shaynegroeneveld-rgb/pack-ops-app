@@ -1,3 +1,4 @@
+import { updateInvoiceNumber } from "./update-invoice-number";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { CatalogItemsRepositoryImpl } from "@/data/repositories/catalog-items.repository.impl";
@@ -695,6 +696,11 @@ export class InvoiceGenerationService {
       invoiceId: String(invoiceId),
       invoiceNumber: String(invoiceNumber),
     };
+  }
+
+  async changeInvoiceNumber(invoiceId: string, previousNumber: string, number: string): Promise<string> {
+    this.assertCanGenerateInvoices();
+    return updateInvoiceNumber(this.client, this.context, invoiceId, previousNumber, number);
   }
 
   async deleteInvoice(invoiceId: string): Promise<void> {
