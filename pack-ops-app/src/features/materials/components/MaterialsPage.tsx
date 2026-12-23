@@ -1,3 +1,4 @@
+import { QuantityPanel } from "../reconcile/Panel";
 import { AutomaticPricesPanel } from "./AutomaticPricesPanel";
 import { type ChangeEvent, useMemo, useState } from "react";
 
@@ -746,6 +747,7 @@ export function MaterialsPage() {
           )
         ) : null}
       </header>
+      {canManage && activeTab === "catalog" && <QuantityPanel key={currentUser.user.orgId+":"+currentUser.user.id+":"+currentUser.user.role} org={currentUser.user.orgId} role={currentUser.user.role} />}
       {canManage && activeTab === "catalog" && <AutomaticPricesPanel catalogItems={catalogItems} orgId={currentUser.user.orgId} onFind={setCatalogSearch} />}
 
       {feedback ? (
